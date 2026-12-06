@@ -9,7 +9,7 @@ const path='/api/qa/piloto-avisos';
 const logicalId='reuniones-aviso-piloto-v1';
 const dry=globalThis.process?.env?.HOLOTELES_QA_PAUSED==='1';
 const title=mode==='publish'?'Reuniones':'Mi Congregación';
-const text=mode==='publish'?'Envía un aviso ficticio a la bandeja de Mi Congregación. No envía correos ni cambia el programa.':'Recibe el aviso ficticio enviado desde Reuniones. Este piloto no abre los datos privados de la congregación.';
+const text=mode==='publish'?'Envía un aviso ficticio a la bandeja de Mi Congregación. No envía correos ni cambia el programa.':'Recibe los avisos ficticios de Reuniones y Servicio. Este piloto no abre los datos privados de la congregación.';
 const style=`*{box-sizing:border-box}body{margin:0;background:#f7f5ef;color:#202927;font:17px/1.5 system-ui}main{max-width:37rem;margin:7vh auto;padding:1.5rem}h1{margin:.25rem 0;font-size:clamp(1.8rem,9vw,3rem);line-height:1.1}p{max-width:48ch}.eyebrow{font-weight:700;font-size:.85rem;letter-spacing:.06em;color:#35604b}form,#panel{background:#fff;border:1px solid #d6dbd0;border-radius:12px;padding:1.25rem;margin-top:1.25rem}label{display:block;margin-bottom:.75rem;font-weight:600}input,button{font:inherit;min-height:46px;border-radius:7px}input{display:block;width:100%;border:1px solid #7c8c82;padding:.55rem;margin-top:.35rem}button{background:#244d39;color:#fff;border:0;padding:.55rem .9rem;cursor:pointer;margin:.25rem .45rem .25rem 0}button:disabled{opacity:.65;cursor:wait}a{color:#194b37}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #bc6035;outline-offset:3px}ul{padding-left:1.2rem}#status{min-height:1.5em}[hidden]{display:none}@media(prefers-color-scheme:dark){body{background:#171f1c;color:#eaf0e9}form,#panel{background:#222b26;border-color:#5a6860}.eyebrow,a{color:#a8ddbe}input{background:#151d18;color:#eff7f0;border-color:#84938a}button{background:#365f48}}`;
 const client=`
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.90.0';
@@ -34,8 +34,8 @@ async function send(){
   if(ticket!==generation)return;
   if(mode==='publish'){status('Aviso de prueba enviado. Los reintentos no lo duplican.');return}
   if(!Array.isArray(result))throw Error('invalid');
-  status(result.length?'Un aviso recibido.':'Todavía no hay avisos de prueba.');
-  for(const row of result){const li=document.createElement('li');li.textContent=row.title+' · '+row.message;$('notice').append(li)}
+  status(result.length===1?'Un aviso recibido.':result.length===2?'Dos avisos recibidos.':'Todavía no hay avisos de prueba.');
+  for(const row of result){const li=document.createElement('li');const tag=document.createElement('strong');tag.textContent=row.source==='servicio'?'Servicio: ':'Reuniones: ';li.append(tag,document.createTextNode(row.title+' · '+row.message));$('notice').append(li)}
  }catch{if(ticket===generation)status('El piloto no está disponible en este momento.')}
  finally{if(ticket===generation)$('run').disabled=false}
 }
@@ -96,14 +96,21 @@ export async function run(req,res,fetchImpl=fetch){
   if(!user.ok)return unavailable(res,503);
   const account=await bounded(user);
   if(!account?.id)return unavailable(res,401);
-  const route=mode==='publish'?'publish_reuniones_notice':'list_reuniones_notices';
-  const upstream=await fetchImpl(provider+'/rest/v1/rpc/holoteles_qa_'+route+'_v1',{...opt,method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'});
+  const fetchNotices=route=>fetchImpl(provider+'/rest/v1/rpc/holoteles_qa_'+route,{...opt,method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}'});
+  let upstream=await fetchNotices('list_pilot_notices_v2');
+  if(upstream.status===404){void upstream.body?.cancel().catch(()=>{});upstream=await fetchNotices('list_reuniones_notices_v1')}
   if([401,403].includes(upstream.status))return unavailable(res,upstream.status);
   if(!upstream.ok)return unavailable(res,503);
   const payload=await bounded(upstream);
-  if(mode==='publish')return json(res,200,notice(payload));
-  if(!Array.isArray(payload)||payload.length>1)return unavailable(res,503);
-  return json(res,200,payload.map(x=>({...notice(x),title:'Prueba de conexión',message:'Aviso ficticio de Reuniones. No cambia el programa de la congregación.'})));
+  if(!Array.isArray(payload)||payload.length>2||new Set(payload.map(x=>x?.id)).size!==payload.length)return unavailable(res,503);
+  const items=payload.map(x=>{
+   if(typeof x?.publishedAt!=='string'||!Number.isFinite(Date.parse(x.publishedAt)))throw Error('invalid');
+   if(x.id===logicalId&&x.source==='reuniones')return {...notice(x),source:'reuniones',title:'Prueba de conexión',message:'Aviso ficticio de Reuniones. No cambia el programa de la congregación.'};
+   if(x.id==='servicio-aviso-piloto-v1'&&x.source==='servicio')return {id:x.id,source:'servicio',title:'Salida al ministerio (prueba)',message:'Aviso ficticio de Servicio. No convoca ni notifica a la congregación.',publishedAt:x.publishedAt};
+   throw Error('invalid');
+  });
+  return json(res,200,items);
  }catch{return unavailable(res,503)}
 }
 export default function handler(req,res){return run(req,res)}
+
