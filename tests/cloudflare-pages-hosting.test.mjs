@@ -9,9 +9,9 @@ test("the hosting branch does not trigger an additional Vercel deployment",()=>{
  assert.deepEqual(config.git.deploymentEnabled,{"chore/cloudflare-pages-private-preview-20261112":false});
 });
 
-test("Pages invokes Functions only for the DEV membership diagnostic",()=>{
+test("Pages invokes Functions only for the DEV membership diagnostic and QA fixture",()=>{
  assert.equal(routes.version,1);
- assert.deepEqual(routes.include,["/api/dev/membership-status"]);
+ assert.deepEqual(routes.include,["/api/dev/membership-status", "/api/qa/piloto-avisos"]);
  assert.deepEqual(routes.exclude,[]);
 });
 

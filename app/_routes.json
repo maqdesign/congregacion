@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/api/dev/membership-status"],
+  "include": ["/api/dev/membership-status", "/api/qa/piloto-avisos"],
   "exclude": []
 }
